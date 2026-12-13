@@ -38,9 +38,9 @@ export function display(n: bigint, token: Token) {
   const f = value.slice(-d).replace(/0+$/, "");
   return value.slice(0, -d) + (f ? `.${f}` : "");
 }
-export function validate(i: Invoice) {
+export function validate(i: Invoice, requireSignature = true) {
   if (i.network === "devnet" && i.token !== "USDC") return "Choose USDC on Devnet.";
-  if (!validKey(i.signature, 64))
+  if (requireSignature && !validKey(i.signature, 64))
     return "Enter a Solana signature or an explorer link for the selected network.";
   if (!validKey(i.recipient, 32)) return "Enter a valid Solana wallet address.";
   if (i.sender && !validKey(i.sender, 32)) return "Enter the expected sending wallet or leave it blank.";
@@ -180,6 +180,7 @@ export type Receipt = Invoice & {
   feePayer: string;
   matched: boolean;
   sources?: string[];
+  solscan?: "confirmed" | "unavailable";
   checkedAt?: number;
   issue?: "sender" | "date" | "under" | "over" | "unknown-date";
 };
@@ -233,7 +234,12 @@ export function check(invoice: Invoice, raw: unknown): Receipt {
 export function reconcile(i: Invoice, records: unknown): Receipt {
   const evidence = z
     .array(
-      z.object({ name: z.string().min(1), network: z.literal(i.network ?? "mainnet"), tx: z.unknown() }),
+      z.object({
+        name: z.string().min(1),
+        network: z.literal(i.network ?? "mainnet"),
+        tx: z.unknown(),
+        solscan: z.enum(["confirmed", "unavailable"]).optional(),
+      }),
     )
     .min(1)
     .max(2)
@@ -254,6 +260,7 @@ export function reconcile(i: Invoice, records: unknown): Receipt {
     throw Error("Network readers disagree. Check the signature on Solscan before accepting it.");
   return {
     ...first,
+    solscan: evidence.data[0]?.solscan,
     sources: [...new Set(evidence.data.map((r) => r.name))],
     checkedAt: Math.floor(Date.now() / 1000),
   };

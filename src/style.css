@@ -929,3 +929,47 @@ dialog p {
     font-size: 11px;
   }
 }
+
+.share {
+  margin-top: 14px;
+  text-align: center;
+}
+.share .quiet {
+  margin: auto;
+}
+.share small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--gray);
+}
+.share input {
+  height: 34px;
+  padding: 6px;
+  border: 1px solid var(--line);
+}
+.transfer {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 15px 0;
+}
+.transfer label {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  padding: 8px;
+  color: var(--blue);
+  font-weight: 700;
+  font-size: 14px;
+}
+.transfer input {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+.transfer label:focus-within {
+  outline: 2px solid var(--blue);
+}
