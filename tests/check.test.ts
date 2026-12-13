@@ -257,3 +257,24 @@ test("readers must agree on funding wallets and the fee payer", async () => {
   b.tx.meta.postTokenBalances[0] = balance(1, key(9), "999999");
   assert.throws(() => reconcile(input, [a, b]), /disagree/);
 });
+
+test("both deployed routes reject bad inputs without querying the chain", async () => {
+  const { default: live } = await import("../api/lookup");
+  const { default: dev } = await import("../api/devnet");
+  for (const route of [live, dev]) {
+    for (const opts of [
+      {},
+      { method: "POST", body: '"signature"' },
+      { method: "POST", body: "x".repeat(110), headers: { "Content-Type": "application/json" } },
+      {
+        method: "POST",
+        body: JSON.stringify({ signature: input.signature }),
+        headers: { "Content-Type": "application/json" },
+      },
+    ]) {
+      const response = await route.fetch(new Request("https://example.com", opts));
+      assert.equal(response.status, 400);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+    }
+  }
+});

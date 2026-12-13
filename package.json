@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build && vite build --ssr server/index.ts --outDir build",
     "test": "tsx --test tests/*.test.ts",
-    "lint": "biome check src server tests vite.config.ts",
+    "lint": "biome check api src server tests vite.config.ts",
     "preview": "vite preview",
     "start": "node build/index.js",
     "test:live": "tsx tests/live.ts"

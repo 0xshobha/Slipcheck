@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { type Network, validKey } from "../src/check";
+import { type Network, validKey } from "../src/check.js";
 export const MAINNET = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 export const GENESIS = { mainnet: MAINNET, devnet: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" };
 const devnet = [{ name: "Solana", url: "https://api.devnet.solana.com" }];
@@ -106,30 +106,59 @@ function allow(ip: string) {
   windows.set(ip, value);
   return ++value.count <= 24;
 }
-export async function reader(req: IncomingMessage, res: ServerResponse) {
-  res.setHeader("Content-Type", "application/json");
-  res.setHeader("Cache-Control", "no-store");
-  function send(status: number, data: unknown) {
-    res.statusCode = status;
-    res.end(JSON.stringify(data));
+async function lookup(network: Network, ip: string, body: AsyncIterable<Uint8Array>) {
+  if (!allow(ip)) throw new LookupError(429, "Too many requests. Try again in a minute.");
+  let text = "";
+  for await (const chunk of body) {
+    if (text.length + chunk.byteLength > 100) throw new LookupError(400, "Invalid signature.");
+    text += Buffer.from(chunk).toString("latin1");
   }
-  if (req.url !== "/api/lookup" && req.url !== "/api/devnet")
-    return send(404, { error: "Unknown request." });
-  if (req.method !== "POST" || req.headers["content-type"] !== "application/json")
-    return send(400, { error: "Invalid request." });
-  if (!allow(req.socket.remoteAddress ?? "local"))
-    return send(429, { error: "Too many requests. Try again in a minute." });
+  const signature = /^"([1-9A-HJ-NP-Za-km-z]{64,88})"$/.exec(text)?.[1];
+  if (!signature) throw new LookupError(400, "Invalid signature.");
+  return readNetwork(signature, network);
+}
+
+async function respond(
+  network: Network,
+  ip: string,
+  method: string | undefined,
+  type: string | undefined,
+  body: AsyncIterable<Uint8Array> | null,
+) {
+  const headers = { "Cache-Control": "no-store" };
   try {
-    let body = "";
-    for await (const chunk of req) {
-      body += chunk;
-      if (body.length > 100) return send(400, { error: "Invalid signature." });
-    }
-    const signature = /^"([1-9A-HJ-NP-Za-km-z]{64,88})"$/.exec(body)?.[1];
-    if (!signature) return send(400, { error: "Invalid signature." });
-    send(200, await readNetwork(signature, req.url === "/api/devnet" ? "devnet" : "mainnet"));
-  } catch (err) {
-    if (err instanceof LookupError) return send(err.status, { error: err.message });
-    send(503, { error: "Lookup interrupted. Please retry." });
+    if (method !== "POST" || type?.split(";")[0]?.trim() !== "application/json" || !body)
+      throw new LookupError(400, "Invalid request.");
+    return Response.json(await lookup(network, ip, body), { headers });
+  } catch (e) {
+    const err = e instanceof LookupError ? e : new LookupError(503, "Lookup interrupted. Please retry.");
+    return Response.json({ error: err.message }, { status: err.status, headers });
   }
+}
+
+export function webReader(network: Network) {
+  return {
+    fetch(req: Request) {
+      const ip = req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+      return respond(network, ip, req.method, req.headers.get("content-type") ?? undefined, req.body);
+    },
+  };
+}
+
+export async function reader(req: IncomingMessage, res: ServerResponse) {
+  if (req.url !== "/api/lookup" && req.url !== "/api/devnet") {
+    res
+      .writeHead(404, { "Content-Type": "application/json" })
+      .end(JSON.stringify({ error: "Unknown request." }));
+    return;
+  }
+  const response = await respond(
+    req.url === "/api/devnet" ? "devnet" : "mainnet",
+    req.socket.remoteAddress ?? "local",
+    req.method,
+    req.headers["content-type"],
+    req,
+  );
+  res.writeHead(response.status, Object.fromEntries(response.headers));
+  res.end(await response.text());
 }
