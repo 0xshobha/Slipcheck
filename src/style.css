@@ -156,14 +156,15 @@ h1 {
 :where(.token) input {
   cursor: default;
 }
-.faucet {
-  display: inline-flex;
-  font-size: inherit;
-  gap: 2px;
-  vertical-align: bottom;
+.senderSwitch {
+  margin-top: 18px;
+  gap: 7px;
 }
-.faucet .lucide {
-  width: 13px;
+:where(.senderSwitch[aria-expanded="true"]) svg:where(:last-child) {
+  transform: rotate(180deg);
+}
+#root main {
+  padding-bottom: 32px;
 }
 .examples {
   white-space: nowrap;
@@ -564,13 +565,6 @@ dd {
   flex-wrap: wrap;
 }
 
-footer {
-  margin: 26px auto;
-  color: var(--gray);
-  font-size: 12px;
-  line-height: 1.6;
-  text-align: center;
-}
 .message {
   color: #233a8e;
   background: #eef2ff;
@@ -794,10 +788,6 @@ dialog p {
   }
   dl {
     gap: 9px;
-  }
-
-  footer {
-    margin: 15px auto;
   }
 }
 @media (max-width: 520px) {

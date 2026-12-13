@@ -37,8 +37,8 @@ export async function makePdf(r: Receipt, sample: boolean) {
     height: 116,
   });
   put("Scan for Solscan", 453, 629, 10);
-  let y = 607;
-  for (const index of [2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] as const) {
+  let y = 606;
+  for (const index of [2, 4, 5, 6, 14, 15, 16, 7, 8, 9, 10, 11, 12, 13] as const) {
     const [key, v] = data[index];
     const text = Array.from(v, (c) =>
       c.charCodeAt(0) > 126 || c.charCodeAt(0) < 32
@@ -48,10 +48,10 @@ export async function makePdf(r: Receipt, sample: boolean) {
         : c,
     ).join("");
     line(y);
-    put(key, 42, y - 16, 9, grey);
+    put(key, 42, y - 13, 9, grey);
     const rows = text.match(/.{1,79}/g) ?? [];
-    for (const [n, row] of rows.entries()) put(row, 42, y - 32 - n * 11, 10, ink, mono);
-    y -= 45 + Math.max(0, rows.length - 1) * 11;
+    for (const [n, row] of rows.entries()) put(row, 42, y - 26 - n * 10, 10, ink, mono);
+    y -= 35 + Math.max(0, rows.length - 1) * 10;
   }
   put(disclaimer, 42, 32, 10, grey);
   return await doc.save();

@@ -9,6 +9,12 @@ for (const input of examples) {
   assert.equal(receipt.matched, true);
   const amount = display(BigInt(units(input.amount, input.token) ?? 0n) + 1n, input.token);
   assert.equal(reconcile({ ...input, amount }, records).issue, "under");
+  assert.equal(receipt.senders.length, 1);
+  assert.equal(reconcile({ ...input, sender: receipt.senders[0] }, records).matched, true);
+  if (input.token === "USDC") {
+    assert.notEqual(receipt.senders[0], receipt.feePayer);
+    assert.equal(reconcile({ ...input, sender: receipt.feePayer }, records).issue, "sender");
+  }
   console.log(
     input.network,
     input.token,
@@ -17,6 +23,6 @@ for (const input of examples) {
     receipt.slot,
     "via",
     receipt.sources,
-    "+1 unit caught",
+    "+1 unit caught, source checked",
   );
 }

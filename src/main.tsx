@@ -23,6 +23,7 @@ import {
   ScanLine,
   ShieldCheck,
   TriangleAlert,
+  UserRoundCheck,
   Wallet,
   X,
 } from "lucide-react";
@@ -46,7 +47,14 @@ import { examples } from "./examples";
 import { historyStore } from "./history";
 import { download, qr } from "./proof";
 
-const blank: Invoice = { signature: "", recipient: "", amount: "", token: "USDC", invoice: "" };
+const blank: Invoice = {
+  signature: "",
+  recipient: "",
+  amount: "",
+  token: "USDC",
+  invoice: "",
+  sender: "",
+};
 const short = (s: string) => (s.length > 18 ? `${s.slice(0, 7)}…${s.slice(-6)}` : s);
 async function lookup(signature: string, network?: Network) {
   const response = await fetch(network === "devnet" ? "/api/devnet" : "/api/lookup", {
@@ -56,7 +64,7 @@ async function lookup(signature: string, network?: Network) {
     signal: AbortSignal.timeout(25000),
   });
   if (!response.headers.get("content-type")?.includes("application/json"))
-    throw Error("Reader unavailable. Start the local server and retry.");
+    throw Error("Reader unavailable. Please try again shortly.");
   const data = await response.json();
   if (!response.ok) throw Error(data.error || "Unable to check. Retry shortly.");
   return data;
@@ -125,7 +133,7 @@ function Paper({
       <div className="row receiptHeader">
         <span className="inline">
           <img alt="" src="/mark.svg" width="21" />
-          {test ? "DEVNET / TEST ONLY" : sample ? "PUBLIC EXAMPLE" : "PAYMENT RECEIPT"}
+          {test ? "DEVNET" : sample ? "PUBLIC EXAMPLE" : "PAYMENT RECEIPT"}
         </span>
         <span className="inline">
           <Solana /> Solana
@@ -137,7 +145,7 @@ function Paper({
           className={`sum ${!r && !input.amount ? "muted" : ""}`}
           style={{ fontSize: value.length > 17 ? 17 : value.length > 11 ? 23 : undefined }}
         >
-          {value} <b>{test ? "test USDC" : input.token}</b>
+          {value} <b>{input.token}</b>
         </div>
         <span className={`inline badge ${r ? (r.matched ? "good" : "bad") : ""}`}>
           <StatusIcon className={busy ? "spin" : ""} size={14} />
@@ -147,12 +155,15 @@ function Paper({
       <dl>
         {[
           [r ? "Expected" : "Invoice", r ? `${r.amount} ${r.token}` : input.invoice],
+          ...(r
+            ? [["From", r.senders.length === 1 ? r.senders[0] : `${r.senders.length} wallets`]]
+            : []),
           ["Recipient", input.recipient],
           ["Signature", input.signature],
           ...(r
             ? [
                 ["Block time", date(r.time)],
-                ["Invoice", r.invoice],
+                ...(r.invoice ? [["Invoice", r.invoice]] : []),
                 ...(r.since ? [["Earliest date", r.since]] : []),
               ]
             : [
@@ -193,7 +204,7 @@ function Paper({
         </div>
       ) : (
         <div className="paperFoot">
-          <Fingerprint /> {test ? "NO MONETARY VALUE" : "SLIPCHECK / PREVIEW"}
+          <Fingerprint /> SLIPCHECK
         </div>
       )}
     </article>
@@ -204,7 +215,8 @@ function shorten(label: string | undefined, v: string) {
 }
 
 function App() {
-  const [input, set] = useState<Invoice>({ ...blank, network: "devnet" });
+  const [input, set] = useState<Invoice>({ ...blank, network: "mainnet" });
+  const [senderOpen, toggleSender] = useState(false);
   const test = input.network === "devnet";
   const [result, show] = useState<Receipt>();
   const [error, warn] = useState("");
@@ -223,6 +235,7 @@ function App() {
     (prior.invoice !== input.invoice.trim() ||
       prior.recipient !== input.recipient.trim() ||
       prior.token !== input.token ||
+      (prior.sender || "") !== (input.sender || "").trim() ||
       (prior.since !== input.since && !!(prior.since || input.since)));
   const refresh = useCallback(async () => {
     try {
@@ -242,6 +255,7 @@ function App() {
     else dialog.current?.close();
   }, [modal]);
   function change(v: Partial<Invoice>) {
+    if (v.network) toggleSender(false);
     setSaved(false);
     set((i) => ({ ...i, ...v }));
     show(undefined);
@@ -260,12 +274,14 @@ function App() {
       signature: signatureOf(draft.signature, draft.network),
       network: draft.network ?? "mainnet",
       recipient: draft.recipient.trim(),
+      sender: draft.sender?.trim() || "",
       amount: draft.amount.trim(),
       token: draft.token,
       invoice: draft.invoice.trim(),
       since: draft.since || "",
     };
     set(value);
+    toggleSender(!!value.sender);
     const issue = validate(value);
     if (issue) {
       warn(issue);
@@ -319,7 +335,7 @@ function App() {
       wait("");
     }
   }
-  async function paste(key: "signature" | "recipient") {
+  async function paste(key: "signature" | "recipient" | "sender") {
     try {
       change({ [key]: (await navigator.clipboard.readText()).trim() });
     } catch {
@@ -355,7 +371,7 @@ function App() {
             <div className="title row">
               <h1>Check a payment</h1>
               <fieldset className="netSwitch inline" aria-label="Solana network">
-                {(["devnet", "mainnet"] as const).map((network) => (
+                {(["mainnet", "devnet"] as const).map((network) => (
                   <button
                     type="button"
                     key={network}
@@ -370,14 +386,10 @@ function App() {
                 ))}
               </fieldset>
             </div>
-            <p className="intro">
-              {test
-                ? "Test with Circle USDC on Solana Devnet. Test funds have no monetary value."
-                : "Compare a Solana mainnet transfer with your invoice and download a receipt."}
-            </p>
+            <p className="intro">Match a Solana transfer to your invoice.</p>
           </div>
           <div className="examples inline">
-            {!test && <span>Live examples</span>}
+            <span>{test ? "Live example" : "Live examples"}</span>
             {examples
               .filter((i) => i.network === input.network)
               .map((i) => (
@@ -390,7 +402,7 @@ function App() {
                   onClick={() => verify({ ...i })}
                 >
                   <Coin token={i.token} />
-                  {test ? "Try test USDC" : i.token}
+                  {i.token}
                   <ArrowUpRight />
                 </button>
               ))}
@@ -401,7 +413,12 @@ function App() {
             <fieldset disabled={!!busy}>
               <div className="row section">
                 <h2>Payment details</h2>
-                {input.signature || input.recipient || input.amount || input.invoice || input.since ? (
+                {input.signature ||
+                input.recipient ||
+                input.amount ||
+                input.invoice ||
+                input.since ||
+                input.sender ? (
                   <button
                     type="button"
                     className="quiet"
@@ -416,9 +433,6 @@ function App() {
                   </span>
                 )}
               </div>
-              {sample && (
-                <p className="message">Public example · Change the amount or date, then check again.</p>
-              )}
               {(["signature", "recipient"] as const).map((k) => (
                 <div className="field" key={k}>
                   <label htmlFor={k}>
@@ -467,7 +481,7 @@ function App() {
                   <div className="control token">
                     <Coin token={input.token} />
                     {test ? (
-                      <input id="token" readOnly value="Test USDC" />
+                      <input id="token" readOnly value="USDC" />
                     ) : (
                       <>
                         <select
@@ -515,6 +529,43 @@ function App() {
                   </div>
                 </div>
               </div>
+              <button
+                type="button"
+                className="quiet senderSwitch"
+                aria-expanded={senderOpen}
+                aria-controls="wallet-check"
+                onClick={() => {
+                  if (senderOpen && input.sender) change({ sender: "" });
+                  toggleSender(!senderOpen);
+                }}
+              >
+                <UserRoundCheck /> {senderOpen ? "Remove sender check" : "Check sender wallet"}{" "}
+                <ChevronDown />
+              </button>
+              <div className="field" id="wallet-check" hidden={!senderOpen}>
+                <label htmlFor="sender">
+                  Expected sender <span>Optional</span>
+                </label>
+                <div className="control">
+                  <Wallet />
+                  <input
+                    id="sender"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="Sending wallet address"
+                    value={input.sender ?? ""}
+                    onChange={(e) => change({ sender: e.target.value })}
+                  />
+                  <button
+                    aria-label="Paste sender"
+                    title="Paste"
+                    type="button"
+                    onClick={() => paste("sender")}
+                  >
+                    <Clipboard />
+                  </button>
+                </div>
+              </div>
               <button className="primary" type="submit">
                 {busy === "check" ? (
                   <>
@@ -522,7 +573,7 @@ function App() {
                   </>
                 ) : (
                   <>
-                    {test ? "Check test transfer" : "Check payment"} <ArrowRight />
+                    Check payment <ArrowRight />
                   </>
                 )}
               </button>
@@ -539,14 +590,14 @@ function App() {
             )}
             <p className="privacy inline">
               <LockKeyhole />
-              Only the signature is sent. No wallet needed.
+              Only the signature leaves this device.
             </p>
           </form>
           <div className="preview" ref={output} aria-live="polite">
             <div className="row previewHead">
-              <h2>{result ? (test ? "Test result" : "Payment result") : "Receipt preview"}</h2>
+              <h2>{result ? "Payment result" : "Receipt preview"}</h2>
               <span className="inline previewTag">
-                <Radio /> {result ? "Checked" : "Preview"}
+                <Radio /> {test ? "Devnet" : "Mainnet"}
               </span>
             </div>
             <Paper input={input} r={result} busy={busy === "check"} sample={sample} />
@@ -602,19 +653,6 @@ function App() {
             )}
           </div>
         </div>
-        <footer>
-          {test ? (
-            <span>
-              Use the public example or a test transfer with{" "}
-              <a className="faucet" href="https://faucet.circle.com/" target="_blank" rel="noreferrer">
-                Circle’s faucet <ArrowUpRight />
-              </a>
-              . Test receipts stay out of Saved.
-            </span>
-          ) : (
-            "Confirm the payer and invoice separately. A matching transfer alone can’t establish intent."
-          )}
-        </footer>
       </main>
       <dialog ref={dialog} onClose={() => open("")} aria-label={modal}>
         <div className="row">
@@ -635,6 +673,24 @@ function App() {
             </p>
             <p>
               Checked {date(result.checkedAt)} via {result.sources?.join(" and ")}.
+            </p>
+            <h3>{result.token === "SOL" ? "Sending wallet" : "Source token account owner"}</h3>
+            {result.senders.map((s) => (
+              <div key={s}>
+                <code>{s}</code>
+              </div>
+            ))}
+            {result.sender && (
+              <>
+                <h3>Expected sender</h3>
+                <code>{result.sender}</code>
+              </>
+            )}
+            <h3>Network fee payer</h3>
+            <code>{result.feePayer}</code>
+            <p>
+              The fee payer can differ from the wallet that funded the transfer. A wallet match alone
+              cannot establish who paid or why.
             </p>
             <h3>Recipient</h3>
             <code>{result.recipient}</code>
@@ -664,7 +720,8 @@ function App() {
             <h3>1. Start with the signed transfer</h3>
             <p>
               Paste the public transaction signature. Enter the receiving wallet and amount from your
-              invoice. For USDC, use the wallet owner address.
+              invoice. For USDC, use the wallet owner address. If you know the sending wallet, add it to
+              check the source of the funds.
             </p>
             <h3>2. Compare the credit</h3>
             <p>
@@ -674,10 +731,11 @@ function App() {
             </p>
             <h3>3. Keep a record</h3>
             <p>
-              Solana receives the public signature. Mainnet also checks PublicNode by default. Test
-              receipts cannot be saved as payments. An optional invoice date sets the earliest acceptable
-              block time to midnight UTC. Saving stores the receipt in this browser. Duplicate warnings
-              cover saved signatures here only. Download your records before clearing browser data.
+              Solana receives the public signature. Mainnet also checks PublicNode by default. Devnet
+              uses tokens with no monetary value. Only personal mainnet matches can be saved. An optional
+              invoice date sets the earliest acceptable block time to midnight UTC. Saving stores the
+              receipt in this browser. Duplicate warnings cover saved signatures here only. Download your
+              records before clearing browser data.
             </p>
           </>
         ) : (

@@ -223,3 +223,37 @@ test("Devnet export keeps the test mint and explorer cluster", async () => {
   assert.equal(fields.Asset, DEV_USDC);
   assert.equal(fields.Explorer, `https://solscan.io/tx/${input.signature}?cluster=devnet`);
 });
+
+test("a fee sponsor is not the owner of the USDC source account", () => {
+  const tx = fixture();
+  tx.transaction.message.accountKeys[0] = { pubkey: key(8), signer: true };
+  const r = check({ ...input, sender: key(2) }, tx);
+  assert.equal(r.matched, true);
+  assert.equal(r.feePayer, key(8));
+  assert.deepEqual(r.senders, [key(2)]);
+  assert.equal(check({ ...input, sender: key(8) }, tx).issue, "sender");
+  assert.throws(() => check({ ...input, sender: "bad" }, tx), /sending wallet/);
+  tx.meta.postTokenBalances[0] = balance(1, key(9), "999999");
+  assert.throws(() => check(input, tx), /isolate/);
+});
+test("two contributing SOL sources cannot match a single expected sender", () => {
+  const t = fixture();
+  const i: Invoice = { ...input, token: "SOL", amount: "0.002000001" };
+  t.transaction.message.instructions = [key(3), key(4)].map((source, j) => ({
+    programId: SYSTEM,
+    parsed: { type: "transfer", info: { source, destination: key(1), lamports: 1000000 + j } },
+  }));
+  assert.deepEqual(check(i, t).senders, [key(3), key(4)].sort());
+  assert.equal(check({ ...i, sender: key(3) }, t).issue, "sender");
+});
+test("readers must agree on funding wallets and the fee payer", async () => {
+  const { reconcile } = await import("../src/check");
+  const a = { name: "a", network: "mainnet", tx: fixture() };
+  const b = { ...a, name: "b", tx: fixture() };
+  b.tx.transaction.message.accountKeys[0] = { pubkey: key(9), signer: true };
+  assert.throws(() => reconcile(input, [a, b]), /disagree/);
+  b.tx = fixture();
+  b.tx.meta.preTokenBalances[0] = balance(1, key(9), "3000000");
+  b.tx.meta.postTokenBalances[0] = balance(1, key(9), "999999");
+  assert.throws(() => reconcile(input, [a, b]), /disagree/);
+});

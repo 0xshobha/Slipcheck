@@ -16,6 +16,7 @@ export type Invoice = {
   amount: string;
   invoice: string;
   since?: string;
+  sender?: string;
   network?: Network;
 };
 
@@ -38,11 +39,11 @@ export function display(n: bigint, token: Token) {
   return value.slice(0, -d) + (f ? `.${f}` : "");
 }
 export function validate(i: Invoice) {
-  if (i.network === "devnet" && i.token !== "USDC")
-    return "Test mode supports Circle USDC on Solana Devnet.";
+  if (i.network === "devnet" && i.token !== "USDC") return "Choose USDC on Devnet.";
   if (!validKey(i.signature, 64))
     return "Enter a Solana signature or an explorer link for the selected network.";
   if (!validKey(i.recipient, 32)) return "Enter a valid Solana wallet address.";
+  if (i.sender && !validKey(i.sender, 32)) return "Enter the expected sending wallet or leave it blank.";
   if (!units(i.amount, i.token))
     return `Enter a positive ${i.token} amount with up to ${decimals[i.token]} decimals.`;
   if (
@@ -106,6 +107,7 @@ function credit(tx: Tx, wallet: string, token: Token, mint: string) {
   if (keys[key]?.signer) return null;
   let net = 0n;
   let incoming = 0n;
+  const wallets = new Set<string>();
   if (token === "SOL") {
     if (key < 0) return 0n;
     const a = preBalances[key],
@@ -144,6 +146,8 @@ function credit(tx: Tx, wallet: string, token: Token, mint: string) {
         info.source === wallet
       )
         return null;
+      if (!validKey(info.source, 32) || index(info.source) < 0) return null;
+      wallets.add(info.source);
       incoming += BigInt(info.lamports);
     } else {
       if (instruction.programId !== SPL) continue;
@@ -153,24 +157,31 @@ function credit(tx: Tx, wallet: string, token: Token, mint: string) {
       if (before && (!usdc(before, mint) || before.owner !== wallet)) return null;
       const source = pre?.find((b) => b.accountIndex === index(info.source));
       if (!source || !usdc(source, mint) || !source.owner || source.owner === wallet) return null;
+      // Fee sponsorship and delegates can make the signer different from the funding wallet.
+      const after = post?.find((b) => b.accountIndex === source.accountIndex);
+      if (!validKey(source.owner, 32) || !after || !usdc(after, mint) || after.owner !== source.owner)
+        return null;
       const checked = type === "transferChecked";
       if (checked && (info.mint !== mint || info.tokenAmount?.decimals !== 6)) return null;
       const amount = checked ? info.tokenAmount?.amount : info.amount;
       if (!amount || !/^\d{1,20}$/.test(amount)) return null;
+      if (BigInt(amount) > 0n) wallets.add(source.owner);
       incoming += BigInt(amount);
     }
   }
   if (net <= 0n && !incoming) return 0n;
-  return incoming === net ? net : null;
+  return incoming === net ? { net, senders: [...wallets].sort() } : null;
 }
 export type Receipt = Invoice & {
   slot: number;
   time: number | null;
   received: string;
+  senders: string[];
+  feePayer: string;
   matched: boolean;
   sources?: string[];
   checkedAt?: number;
-  issue?: "date" | "under" | "over" | "unknown-date";
+  issue?: "sender" | "date" | "under" | "over" | "unknown-date";
 };
 export function check(invoice: Invoice, raw: unknown): Receipt {
   const error = validate(invoice);
@@ -183,27 +194,34 @@ export function check(invoice: Invoice, raw: unknown): Receipt {
   const tx = result.data;
   if (tx.meta.err !== null)
     throw Error("Transaction failed or its status is unavailable. No receipt issued.");
-  const received = credit(tx, invoice.recipient, invoice.token, mintFor(invoice.network));
-  if (received === null)
+  const payment = credit(tx, invoice.recipient, invoice.token, mintFor(invoice.network));
+  if (payment === null)
     throw Error("Unable to isolate a direct payment. Review this transaction in Solscan.");
-  if (!received)
+  if (!payment)
     throw Error(
       `No direct ${invoice.token} credit found for this wallet. Check the token and recipient.`,
     );
+  const { net: received, senders } = payment;
+  const payer = tx.transaction.message.accountKeys[0];
+  if (!payer?.signer || !validKey(payer.pubkey, 32)) throw Error("Fee payer unavailable.");
   const expected = units(invoice.amount, invoice.token);
   if (!expected) throw Error("Invalid amount.");
   const issue =
-    invoice.since && tx.blockTime === null
-      ? "unknown-date"
-      : invoice.since && tx.blockTime && tx.blockTime * 1000 < Date.parse(invoice.since)
-        ? "date"
-        : received < expected
-          ? "under"
-          : received > expected
-            ? "over"
-            : undefined;
+    invoice.sender && (senders.length !== 1 || senders[0] !== invoice.sender)
+      ? "sender"
+      : invoice.since && tx.blockTime === null
+        ? "unknown-date"
+        : invoice.since && tx.blockTime && tx.blockTime * 1000 < Date.parse(invoice.since)
+          ? "date"
+          : received < expected
+            ? "under"
+            : received > expected
+              ? "over"
+              : undefined;
   return {
     ...invoice,
+    senders,
+    feePayer: payer.pubkey,
     slot: tx.slot,
     time: tx.blockTime,
     received: display(received, invoice.token),
@@ -224,7 +242,14 @@ export function reconcile(i: Invoice, records: unknown): Receipt {
   const [first, ...rest] = evidence.data.map(({ tx }) => check(i, tx));
   if (
     !first ||
-    rest.some((r) => r.slot !== first.slot || r.time !== first.time || r.received !== first.received)
+    rest.some(
+      (r) =>
+        r.slot !== first.slot ||
+        r.time !== first.time ||
+        r.received !== first.received ||
+        r.feePayer !== first.feePayer ||
+        r.senders.join() !== first.senders.join(),
+    )
   )
     throw Error("Network readers disagree. Check the signature on Solscan before accepting it.");
   return {
@@ -261,9 +286,10 @@ export const date = (seconds: number | null | undefined) =>
     ? `${new Date(seconds * 1000).toISOString().slice(0, 19).replace("T", " ")} UTC`
     : "Unavailable";
 export function verdict(r: Receipt) {
+  if (r.issue === "sender") return r.senders.length > 1 ? "Multiple senders" : "Sender mismatch";
   if (r.issue === "date") return "Predates invoice";
   if (r.issue === "unknown-date") return "Date unavailable";
-  if (r.matched) return "Amount matched";
+  if (r.matched) return r.sender ? "Sender and amount matched" : "Amount matched";
   const a = units(r.amount, r.token),
     b = units(r.received, r.token);
   if (!a || !b) return "Amount mismatch";

@@ -25,6 +25,12 @@ export function lines(r: Receipt, sample: boolean) {
     ["Readers", r.sources?.join(" + ") || "Unavailable"],
     ["Checked at", date(r.checkedAt)],
     ["Explorer", explorer(r.signature, r.network)],
+    [
+      "Sending wallet",
+      r.senders.length === 1 ? (r.senders[0] ?? "") : `${r.senders.length} wallets (see transaction)`,
+    ],
+    ["Expected sender", r.sender || "Not specified"],
+    ["Fee payer", r.feePayer],
   ] as const;
 }
 export const disclaimer = "Unsigned comparison. Verify payer identity and invoice intent separately.";
