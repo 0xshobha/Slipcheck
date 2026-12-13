@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 590" fill="none">
+<defs>
+<pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".85" fill="#fff" opacity=".22"/></pattern>
+<path id="wave" d="M-150 200Q42 460 225 225T640 95"/>
+<g id="band" stroke="#fff" stroke-width=".8">
+<use href="#wave"/><use href="#wave" y="7"/><use href="#wave" y="14"/><use href="#wave" y="21"/><use href="#wave" y="28"/>
+<use href="#wave" y="35"/><use href="#wave" y="42"/><use href="#wave" y="49"/><use href="#wave" y="56"/><use href="#wave" y="63"/>
+</g>
+</defs>
+<path d="M0 0h500v590H0z" fill="url(#dots)"/>
+<use href="#band" transform="rotate(-12 250 295) translate(0 45)" opacity=".17"/>
+<use href="#band" transform="rotate(158 250 295) translate(0 -65)" opacity=".12"/>
+</svg>
