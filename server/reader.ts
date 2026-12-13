@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { type Network, validKey } from "../src/check.js";
+import { crossCheck } from "./solscan.js";
 export const MAINNET = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 export const GENESIS = { mainnet: MAINNET, devnet: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" };
 const devnet = [{ name: "Solana", url: "https://api.devnet.solana.com" }];
@@ -115,7 +116,14 @@ async function lookup(network: Network, ip: string, body: AsyncIterable<Uint8Arr
   }
   const signature = /^"([1-9A-HJ-NP-Za-km-z]{64,88})"$/.exec(text)?.[1];
   if (!signature) throw new LookupError(400, "Invalid signature.");
-  return readNetwork(signature, network);
+  const records = await readNetwork(signature, network);
+  const key = process.env.SOLSCAN_API_KEY?.trim();
+  const first = records[0];
+  if (network !== "mainnet" || !key || !first) return records;
+  const solscan = await crossCheck(signature, first.tx, key);
+  if (solscan === "conflict")
+    throw new LookupError(409, "Solscan and Solana disagree. Review the transaction before accepting.");
+  return [{ ...first, solscan }, ...records.slice(1)];
 }
 
 async function respond(

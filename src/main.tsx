@@ -44,8 +44,10 @@ import {
   verdict,
 } from "./check";
 import { examples } from "./examples";
-import { historyStore } from "./history";
+import { fingerprint, historyStore, parseSnapshot, snapshotKey } from "./history";
+import { sharedInvoice } from "./links";
 import { download, qr } from "./proof";
+import { HistoryTransfer, Share } from "./Sharing";
 
 const blank: Invoice = {
   signature: "",
@@ -215,8 +217,11 @@ function shorten(label: string | undefined, v: string) {
 }
 
 function App() {
-  const [input, set] = useState<Invoice>({ ...blank, network: "mainnet" });
-  const [senderOpen, toggleSender] = useState(false);
+  const [shared, setShared] = useState(() => (typeof window === "undefined" ? "" : location.hash));
+  const [input, set] = useState<Invoice>(
+    () => sharedInvoice(shared) ?? { ...blank, network: "mainnet" },
+  );
+  const [senderOpen, toggleSender] = useState(!!input.sender);
   const test = input.network === "devnet";
   const [result, show] = useState<Receipt>();
   const [error, warn] = useState("");
@@ -230,16 +235,36 @@ function App() {
   const sample = examples.some((i) => i.signature === signature);
   const [savedNow, setSaved] = useState(false);
   const prior = test ? undefined : receipts.find((i) => i.signature === signature);
+  const [hashes, setHashes] = useState<string[]>([]);
+  const [digest, setDigest] = useState<{ signature: string; hash: string }>();
+  useEffect(() => {
+    let active = true;
+    if (!test && validKey(signature, 64) && hashes.length) {
+      fingerprint(signature)
+        .then((hash) => {
+          if (active) setDigest({ signature, hash });
+        })
+        .catch(() => unavailable(true));
+    }
+    return () => {
+      active = false;
+    };
+  }, [test, signature, hashes]);
+  const imported = !test && digest?.signature === signature && hashes.includes(digest.hash);
+  const pending = hashes.length > 0 && digest?.signature !== signature;
   const reused =
-    prior &&
-    (prior.invoice !== input.invoice.trim() ||
-      prior.recipient !== input.recipient.trim() ||
-      prior.token !== input.token ||
-      (prior.sender || "") !== (input.sender || "").trim() ||
-      (prior.since !== input.since && !!(prior.since || input.since)));
+    imported ||
+    (prior &&
+      (prior.invoice !== input.invoice.trim() ||
+        prior.recipient !== input.recipient.trim() ||
+        prior.token !== input.token ||
+        (prior.sender || "") !== (input.sender || "").trim() ||
+        (prior.since !== input.since && !!(prior.since || input.since))));
   const refresh = useCallback(async () => {
     try {
       list(await historyStore());
+      const stored = localStorage.getItem(snapshotKey);
+      setHashes(stored ? parseSnapshot(stored) : []);
       unavailable(false);
     } catch {
       unavailable(true);
@@ -254,7 +279,19 @@ function App() {
     if (modal) dialog.current?.showModal();
     else dialog.current?.close();
   }, [modal]);
+  useEffect(() => {
+    const reload = () => window.location.reload();
+    window.addEventListener("hashchange", reload);
+    return () => window.removeEventListener("hashchange", reload);
+  }, []);
+  function clearLink() {
+    if (shared) {
+      window.history.replaceState(null, "", location.pathname);
+      setShared("");
+    }
+  }
   function change(v: Partial<Invoice>) {
+    clearLink();
     if (v.network) toggleSender(false);
     setSaved(false);
     set((i) => ({ ...i, ...v }));
@@ -267,6 +304,7 @@ function App() {
   }
   async function verify(draft: Invoice) {
     if (busy) return;
+    clearLink();
     setSaved(false);
     warn("");
     show(undefined);
@@ -308,9 +346,12 @@ function App() {
     }
   }
   async function save() {
-    if (!result?.matched || prior || sample || test) return;
+    if (!result?.matched || prior || imported || pending || sample || test) return;
     wait("save");
     try {
+      const stored = localStorage.getItem(snapshotKey);
+      if (stored && parseSnapshot(stored).includes(await fingerprint(result.signature)))
+        throw Error("Signature found in imported history.");
       list(await historyStore(result));
       setSaved(true);
       warn("");
@@ -410,6 +451,13 @@ function App() {
         </div>
         <div className="workspace">
           <form onSubmit={submit}>
+            {shared && (
+              <p className="message warning">
+                {sharedInvoice(shared)
+                  ? "Shared details are editable. Confirm the wallet and amount independently before checking."
+                  : "Invalid shared link. Enter the payment details manually."}
+              </p>
+            )}
             <fieldset disabled={!!busy}>
               <div className="row section">
                 <h2>Payment details</h2>
@@ -577,6 +625,8 @@ function App() {
                   </>
                 )}
               </button>
+              {!input.signature && !validate(input, false) && <Share value={input} />}
+              {result && !reused && <Share value={result} />}
             </fieldset>
             {error && (
               <p role="alert" className="message warning">
@@ -590,7 +640,7 @@ function App() {
             )}
             <p className="privacy inline">
               <LockKeyhole />
-              Only the signature leaves this device.
+              Only the signature is sent for verification.
             </p>
           </form>
           <div className="preview" ref={output} aria-live="polite">
@@ -610,6 +660,11 @@ function App() {
                   this signature twice.
                 </p>
               ))}
+            {imported && (
+              <p className="message warning">
+                Found in imported history. Verify your records before counting this payment again.
+              </p>
+            )}
             {offline && (
               <p className="message warning">
                 Device storage unavailable. Duplicate checks are disabled.
@@ -629,7 +684,7 @@ function App() {
                       </button>
                     </>
                   )}
-                  {result.matched && !test && !sample && !prior && !offline && (
+                  {result.matched && !test && !sample && !prior && !imported && !pending && !offline && (
                     <button className="outline" type="button" disabled={!!busy} onClick={save}>
                       <Bookmark />
                       Save
@@ -674,6 +729,13 @@ function App() {
             <p>
               Checked {date(result.checkedAt)} via {result.sources?.join(" and ")}.
             </p>
+            {result.solscan && (
+              <p>
+                {result.solscan === "confirmed"
+                  ? "Solscan also confirms the signature, slot, time, success, fee and fee payer’s signer status."
+                  : "Solscan API unavailable. This check used Solana RPC data only."}
+              </p>
+            )}
             <h3>{result.token === "SOL" ? "Sending wallet" : "Source token account owner"}</h3>
             {result.senders.map((s) => (
               <div key={s}>
@@ -729,13 +791,19 @@ function App() {
               USDC transfers with the wallet’s net balance change. Swaps and complex routes may need
               manual review.
             </p>
-            <h3>3. Keep a record</h3>
+            <h3>3. Share a request or check</h3>
+            <p>
+              Enter a wallet and amount with the signature blank to copy a request. After checking, copy
+              a link to let someone run their own check. Anyone with the link can see and change these
+              details.
+            </p>
+            <h3>4. Keep a record</h3>
             <p>
               Solana receives the public signature. Mainnet also checks PublicNode by default. Devnet
               uses tokens with no monetary value. Only personal mainnet matches can be saved. An optional
               invoice date sets the earliest acceptable block time to midnight UTC. Saving stores the
-              receipt in this browser. Duplicate warnings cover saved signatures here only. Download your
-              records before clearing browser data.
+              receipt in this browser. Duplicate warnings cover local saves and imported signature
+              hashes. Download your records before clearing browser data.
             </p>
           </>
         ) : (
@@ -747,6 +815,7 @@ function App() {
                   ? "Mainnet payments stored in this browser only. Select a receipt to recheck it live."
                   : "No saved receipts yet. Check a payment and save a matching receipt here."}
             </p>
+            {!offline && <HistoryTransfer receipts={receipts} imported={hashes} update={setHashes} />}
             {receipts.map((r) => (
               <button
                 type="button"
