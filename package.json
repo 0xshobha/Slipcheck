@@ -10,11 +10,14 @@
     "lint": "biome check api src server tests vite.config.ts",
     "preview": "vite preview",
     "start": "node build/index.js",
+    "test:agents": "tsx tests/agents-live.ts",
     "test:live": "tsx tests/live.ts"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.3.2",
     "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@solana/addresses": "^5.5.1",
     "bs58": "^6.0.0",
     "lucide-react": "^1.91.0",
     "pdf-lib": "^1.17.1",

@@ -18,6 +18,7 @@ import {
   History,
   LoaderCircle,
   LockKeyhole,
+  QrCode,
   Radio,
   RotateCcw,
   ScanLine,
@@ -29,6 +30,7 @@ import {
 } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Agents } from "./Agents";
 import {
   date,
   explorer,
@@ -45,6 +47,7 @@ import {
 } from "./check";
 import { examples } from "./examples";
 import { fingerprint, historyStore, parseSnapshot, snapshotKey } from "./history";
+import { Invoices } from "./Invoices";
 import { sharedInvoice } from "./links";
 import { download, qr } from "./proof";
 import { HistoryTransfer, Share } from "./Sharing";
@@ -279,11 +282,6 @@ function App() {
     if (modal) dialog.current?.showModal();
     else dialog.current?.close();
   }, [modal]);
-  useEffect(() => {
-    const reload = () => window.location.reload();
-    window.addEventListener("hashchange", reload);
-    return () => window.removeEventListener("hashchange", reload);
-  }, []);
   function clearLink() {
     if (shared) {
       window.history.replaceState(null, "", location.pathname);
@@ -392,6 +390,10 @@ function App() {
             Slipcheck
           </div>
           <nav className="inline">
+            <a className="quiet payNav" href={test ? "#invoices-devnet" : "#invoices"}>
+              <QrCode />
+              Invoices
+            </a>
             <button type="button" aria-label="How it works" onClick={() => open("How it works")}>
               <CircleHelp /> <span>How it works</span>
             </button>
@@ -708,6 +710,9 @@ function App() {
             )}
           </div>
         </div>
+        <a href="#agents" className="agentLink">
+          Build with the agent API <ArrowUpRight />
+        </a>
       </main>
       <dialog ref={dialog} onClose={() => open("")} aria-label={modal}>
         <div className="row">
@@ -823,7 +828,8 @@ function App() {
                 key={r.signature}
                 onClick={() => {
                   open("");
-                  void verify(r);
+                  if (r.invoiceId) location.hash = `pay=${r.invoiceId}`;
+                  else void verify(r);
                 }}
               >
                 <span>{short(r.invoice || r.signature)}</span>
@@ -837,4 +843,21 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root") as HTMLElement).render(<App />);
+function Root() {
+  const [page, setPage] = useState(location.hash);
+  useEffect(() => {
+    const navigate = () => {
+      window.scrollTo(0, 0);
+      setPage(location.hash);
+    };
+    window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
+  }, []);
+  if (page === "#agents") return <Agents />;
+  return page.startsWith("#pay=") || page === "#invoices" || page === "#invoices-devnet" ? (
+    <Invoices key={page} />
+  ) : (
+    <App key={page} />
+  );
+}
+createRoot(document.getElementById("root") as HTMLElement).render(<Root />);

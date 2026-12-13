@@ -51,8 +51,12 @@ export async function makePdf(r: Receipt, sample: boolean) {
     put(key, 42, y - 13, 9, grey);
     const rows = text.match(/.{1,79}/g) ?? [];
     for (const [n, row] of rows.entries()) put(row, 42, y - 26 - n * 10, 10, ink, mono);
-    y -= 35 + Math.max(0, rows.length - 1) * 10;
+    y -= (r.reference ? 32 : 35) + Math.max(0, rows.length - 1) * 10;
   }
-  put(disclaimer, 42, 32, 10, grey);
+  if (r.reference) {
+    put("Solana Pay reference", 42, y - 10, 9, grey);
+    put(r.reference, 42, y - 23, 10, ink, mono);
+  }
+  put(disclaimer, 42, 24, 10, grey);
   return await doc.save();
 }

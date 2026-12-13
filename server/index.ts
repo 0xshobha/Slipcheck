@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import sirv from "sirv";
+import { apiNode } from "./http";
 import { reader } from "./reader";
 
 const serve = sirv("dist", { etag: true });
@@ -12,6 +13,7 @@ createServer((req, res) => {
     "Content-Security-Policy",
     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
   );
-  if (req.url?.startsWith("/api/")) void reader(req, res);
+  if (req.url?.split("?")[0] === "/api/invoices" || req.url === "/api/mcp") void apiNode(req, res);
+  else if (req.url?.startsWith("/api/")) void reader(req, res);
   else serve(req, res);
 }).listen(port, host, () => console.log(`Slipcheck at http://${host}:${port}`));

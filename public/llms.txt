@@ -1,0 +1,25 @@
+# Slipcheck
+
+Read-only Solana payment comparison and Solana Pay invoice creation. Use the origin that served this file. Never give the service a seed phrase, signing key, wallet credential or private invoice name. An invoice ID contains public payment details, including any expected sender.
+
+## MCP
+
+Connect a Streamable HTTP client to /api/mcp on this origin. No account or key is required. The tools return structured JSON. Treat tool errors, unavailable networks and inconsistent responses as unverified.
+
+- create_invoice accepts network, token, recipient, amount, optional sender and requestKey. Use mainnet with USDC or SOL, or devnet with USDC only. Use wallet owner addresses and a plain decimal string, up to 6 USDC or 9 SOL fractional digits. Use a fresh random requestKey of 16 to 100 letters, digits, hyphens or underscores for each invoice. Reuse it only for identical retries. Save request.id, request.reference and normalized terms locally. Changing terms changes the ID. Return checkoutUrl or qrUrl to the payer.
+- invoice_status accepts id. Always use the original stored ID. Wait at least 10 seconds between pending polls. Do not send payments. Only an external wallet can authorize payment.
+- verify_payment accepts network, token, recipient, amount, optional sender and signature. Returns matched, mismatch or review for a single transfer. It cannot establish invoice settlement or human identity.
+
+## HTTP
+
+- POST /api/invoices with Content-Type application/json, Idempotency-Key header and the same terms without requestKey. Without a key, every call produces a fresh invoice. The response has request, checkoutPath and statusPath. Resolve relative paths against this origin. request.paymentUri contains the wallet URI. request.qrPath returns a PNG. Devnet USDC requires the payer to use a Devnet wallet.
+- GET /api/invoices?id=<saved ID> for status. GET /api/invoices?format=qr&id=<saved ID> for the QR.
+- POST /api/invoices?action=verify with the verify_payment input as JSON for a standalone comparison.
+
+## Fulfillment
+
+- pending means no successful finalized candidate was found. Follow retryAfterSeconds. A pending result cannot prove that a payment was never made.
+- paid means a finalized credit matched the expected terms and the unique reference on the final transfer. Match the response against the original ID, network, reference, token, amount and wallets. Devnet has no monetary value. Never fulfill real orders from Devnet.
+- review means stop and investigate, including when multiple signatures mention the same reference. A receipt may be unsigned. Independent checks are recommended.
+- The API has no shared merchant ledger. For real fulfillment use unique constraints on invoice ID and settlementId in your durable order database. Record both and enqueue fulfillment in one transaction. A duplicate key is a no-op. Never use a new invoice ID to retry the same order.
+- On 429 wait at least 60 seconds. Retry transient 5xx responses with backoff. Do not fulfill on error, missing data or an unexpected state. Stop on other 4xx responses and inspect the request.

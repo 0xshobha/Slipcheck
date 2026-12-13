@@ -973,3 +973,304 @@ dialog p {
 .transfer label:focus-within {
   outline: 2px solid var(--blue);
 }
+
+.payNav {
+  font-size: 14px;
+}
+.payLeft,
+.invoicePanel {
+  min-width: 0;
+}
+.invoicePage {
+  padding-bottom: 50px;
+}
+.invoiceList {
+  min-width: 0;
+  border-radius: 20px;
+  background: white;
+  border: 1px solid var(--line);
+  padding: 24px;
+}
+.payLeft form + .invoiceList {
+  margin-top: 16px;
+}
+.invoiceList p,
+.payCard p,
+.payEmpty > p {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--gray);
+  margin-top: 10px;
+}
+.invoiceList small {
+  display: block;
+  color: var(--gray);
+  margin-top: 4px;
+  font-weight: 500;
+}
+.invoiceList b {
+  text-align: right;
+}
+.invoiceList .saved[aria-pressed="true"] {
+  color: var(--blue);
+}
+.invoicePanel .preview {
+  height: 100%;
+}
+.payEmpty > p {
+  max-width: 315px;
+  color: white;
+  text-align: center;
+}
+.payCard {
+  background: white;
+  width: min(100%, 380px);
+  padding: 24px;
+  text-align: center;
+  border-radius: 17px;
+  box-shadow: 0 12px 35px #28125a3b;
+  overflow-wrap: anywhere;
+}
+.payCard .primary {
+  margin-top: 14px;
+}
+.payCard .dev {
+  color: #9b4800;
+  font-weight: 700;
+}
+.payEmpty .payCard {
+  padding: 36px 28px;
+}
+.emptyIcon {
+  width: 100px;
+  height: 100px;
+  stroke-width: 1.25;
+  color: var(--blue);
+  background: #f2efff;
+  border: 1px dashed #bcb0ff;
+  border-radius: 20px;
+  padding: 16px;
+  margin: 0 auto 20px;
+}
+.payQR {
+  display: block;
+  width: min(100%, 245px);
+  height: auto;
+  margin: auto;
+}
+.payAmount {
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -1px;
+}
+.payCard .payAmount span {
+  color: var(--gray);
+  font-size: 18px;
+}
+.payStatus {
+  font-size: 13px;
+  font-weight: 750;
+  color: #5234c8;
+  background: #f0edff;
+  display: inline-flex;
+  margin: 10px 0 3px;
+  padding: 5px 12px;
+  border-radius: 15px;
+}
+.payStatus.settled {
+  color: #006b4c;
+  background: #d3f9eb;
+}
+.payStatus.alert {
+  color: #8a4600;
+  background: #fff1d9;
+}
+.payView h2 {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.payFacts {
+  text-align: left;
+  border-top: 1px dashed var(--line);
+  margin-top: 18px;
+}
+.payCard .payFacts span,
+.details .payFacts span {
+  display: block;
+  font-size: 12px;
+  color: var(--gray);
+  margin: 12px 0 3px;
+}
+.payCard code {
+  display: block;
+  font: 500 12px / 1.45 var(--mono);
+}
+.txLink {
+  margin-top: 14px;
+}
+.payControls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.payControls .outline {
+  font-size: 13px;
+  padding: 9px 12px;
+}
+.payControls input {
+  background: white;
+  padding: 6px 8px;
+  border-radius: 6px;
+  height: auto;
+}
+.recheck {
+  color: white;
+  font-size: 13px;
+}
+.recheck:hover {
+  color: #efeaff;
+}
+.checkout {
+  max-width: 520px;
+}
+.checkout .hero {
+  text-align: center;
+}
+.checkout .title {
+  justify-content: center;
+}
+.invoicePanel {
+  scroll-margin-top: 16px;
+}
+.agentLink {
+  margin: 24px auto 12px;
+  color: var(--gray);
+  font-size: 13px;
+}
+@media (max-width: 540px) {
+  header nav.inline {
+    gap: 11px;
+  }
+  header .brand {
+    font-size: 17px;
+    gap: 5px;
+  }
+  header .brand img {
+    width: 29px;
+  }
+  .payNav {
+    font-size: 12px;
+  }
+  header nav .outline {
+    font-size: 12px;
+    gap: 4px;
+    padding: 7px;
+  }
+  .invoicePanel .preview {
+    padding: 20px 14px;
+  }
+  .payCard {
+    padding: 18px;
+  }
+  .invoiceList {
+    padding: 18px;
+  }
+}
+@media (max-width: 375px) {
+  .payNav .lucide,
+  header nav b {
+    display: none;
+  }
+  header nav.inline {
+    gap: 7px;
+  }
+}
+a.brand {
+  color: #151d36;
+}
+.agentWorkspace,
+.invoicePage .workspace {
+  align-items: start;
+}
+.agentWorkspace pre,
+.endpoint {
+  display: block;
+  padding: 15px 17px;
+  border-radius: 12px;
+  font: 500 13px / 1.7 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 17px 0 0;
+  max-height: 440px;
+  overflow: auto;
+  background: #171934;
+  color: #d9d7ff;
+}
+.endpoint {
+  color: #4834c0;
+  background: #f2efff;
+}
+.tools h3 {
+  font: 500 15px var(--mono);
+  margin: 19px 0 0;
+}
+.tools p {
+  margin-top: 5px;
+}
+.apiOutput {
+  margin-top: 20px;
+}
+.agentWorkspace > * {
+  min-width: 0;
+}
+.agentWorkspace .row {
+  flex-wrap: wrap;
+}
+.agentWorkspace .primary {
+  margin-top: 15px;
+}
+.details {
+  margin-bottom: 16px;
+}
+.details h2 {
+  overflow-wrap: anywhere;
+}
+.details .row span {
+  text-transform: uppercase;
+  font: 500 12px var(--mono);
+  color: var(--gray);
+}
+.details code {
+  font: 500 13px / 1.45 var(--mono);
+  display: block;
+  overflow-wrap: anywhere;
+}
+.sendButtons {
+  margin-top: 22px;
+  flex-wrap: wrap;
+}
+.sendButtons input {
+  padding: 8px;
+  border: 1px solid var(--line);
+}
+.invoicePanel .payEmpty {
+  min-height: 535px;
+}
+.payView .payCard {
+  padding: 20px;
+}
+@media (max-width: 789px) {
+  .invoicePanel .payEmpty {
+    min-height: 390px;
+  }
+  .payLeft:has(.details) {
+    display: contents;
+  }
+  .invoicePage .workspace:has(.details) .invoicePanel {
+    grid-row: 1;
+  }
+}
+.ledgerTitle {
+  flex-wrap: wrap;
+}

@@ -15,6 +15,7 @@ export type Invoice = {
   token: Token;
   amount: string;
   invoice: string;
+  reference?: string;
   since?: string;
   sender?: string;
   network?: Network;
@@ -40,6 +41,7 @@ export function display(n: bigint, token: Token) {
 }
 export function validate(i: Invoice, requireSignature = true) {
   if (i.network === "devnet" && i.token !== "USDC") return "Choose USDC on Devnet.";
+  if (i.reference !== undefined && !validKey(i.reference, 32)) return "Invalid payment reference.";
   if (requireSignature && !validKey(i.signature, 64))
     return "Enter a Solana signature or an explorer link for the selected network.";
   if (!validKey(i.recipient, 32)) return "Enter a valid Solana wallet address.";
@@ -179,6 +181,7 @@ export type Receipt = Invoice & {
   senders: string[];
   feePayer: string;
   matched: boolean;
+  invoiceId?: string;
   sources?: string[];
   solscan?: "confirmed" | "unavailable";
   checkedAt?: number;
@@ -195,6 +198,9 @@ export function check(invoice: Invoice, raw: unknown): Receipt {
   const tx = result.data;
   if (tx.meta.err !== null)
     throw Error("Transaction failed or its status is unavailable. No receipt issued.");
+  // For a Solana Pay match, only the referenced instruction can explain the net credit.
+  if (invoice.reference)
+    tx.transaction.message.instructions = tx.transaction.message.instructions.slice(-1);
   const payment = credit(tx, invoice.recipient, invoice.token, mintFor(invoice.network));
   if (payment === null)
     throw Error("Unable to isolate a direct payment. Review this transaction in Solscan.");
@@ -238,6 +244,7 @@ export function reconcile(i: Invoice, records: unknown): Receipt {
         name: z.string().min(1),
         network: z.literal(i.network ?? "mainnet"),
         tx: z.unknown(),
+        reference: i.reference ? z.literal(i.reference) : z.undefined().optional(),
         solscan: z.enum(["confirmed", "unavailable"]).optional(),
       }),
     )

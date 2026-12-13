@@ -31,6 +31,7 @@ export function lines(r: Receipt, sample: boolean) {
     ],
     ["Expected sender", r.sender || "Not specified"],
     ["Fee payer", r.feePayer],
+    ["Solana Pay reference", r.reference || "None"],
   ] as const;
 }
 export const disclaimer = "Unsigned comparison. Verify payer identity and invoice intent separately.";
