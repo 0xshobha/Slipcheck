@@ -118,11 +118,18 @@ function Payment({
     if (tick > 0) setBroken(false);
     let stopped = false;
     let timer: number | undefined;
+    let suspended = false;
+    const resume = () => {
+      if (suspended && !document.hidden) {
+        suspended = false;
+        void poll();
+      }
+    };
     const abort = new AbortController();
     async function poll() {
       if (stopped) return;
       if (document.hidden) {
-        timer = window.setTimeout(poll, 8000);
+        suspended = true;
         return;
       }
       wait(true);
@@ -185,9 +192,11 @@ function Payment({
       }
       timer = window.setTimeout(poll, delay);
     }
+    document.addEventListener("visibilitychange", resume);
     void poll();
     return () => {
       stopped = true;
+      document.removeEventListener("visibilitychange", resume);
       window.clearTimeout(timer);
       abort.abort();
     };
@@ -321,21 +330,33 @@ export function Invoices() {
   const dev = network === "devnet";
   const local = records.find((i) => i.id === selected?.id);
   const select = useCallback((r: RequestInfo) => {
+    // Remember only the reference on this history entry. Sharing the URL must
+    // never expose the merchant's selection or turn checkout into a local bill.
+    history.replaceState({ ...history.state, slipcheckReference: r.reference }, "");
     report("");
     show(r);
     warn("");
     if (innerWidth < 790) requestAnimationFrame(() => panel.current?.scrollIntoView({ block: "start" }));
   }, []);
   useEffect(() => {
-    const read = async () => {
+    let active = true;
+    const restore = history.state?.slipcheckReference;
+    const read = async (initial = false) => {
       try {
         if (shared) {
-          show(await decodeRequest(location.hash.slice(5)));
+          const request = await decodeRequest(location.hash.slice(5));
+          if (active) show(request);
           return;
         }
         const saved = await bills();
+        if (!active) return;
         list(saved);
+        if (initial && restore && history.state?.slipcheckReference === restore) {
+          const last = saved.find((r) => r.network === network && r.reference === restore);
+          if (last) select(last);
+        }
       } catch {
+        if (!active) return;
         warn(
           shared
             ? "Invalid invoice link. Ask the sender for a new link."
@@ -343,10 +364,14 @@ export function Invoices() {
         );
       }
     };
-    void read();
-    window.addEventListener("focus", read);
-    return () => window.removeEventListener("focus", read);
-  }, [shared]);
+    const refresh = () => void read();
+    void read(true);
+    if (!shared) window.addEventListener("focus", refresh);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refresh);
+    };
+  }, [network, select, shared]);
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy || selected) return;
@@ -390,6 +415,7 @@ export function Invoices() {
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
   }
   function fresh() {
+    history.replaceState({ ...history.state, slipcheckReference: null }, "");
     show(undefined);
     warn("");
     asset("USDC");
