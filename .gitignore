@@ -4,3 +4,6 @@ dist
 *.log
 build
 .vercel
+
+# Local duplicate ledger and SQLite sidecars
+payments.sqlite*

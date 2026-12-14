@@ -7,8 +7,8 @@ import { mcp } from "../server/mcp";
 import { discover, GENESIS, LookupError } from "../server/reader";
 import { hasReference } from "../server/reference";
 import { DEV_USDC, type Receipt, reconcile, SPL, SYSTEM, USDC } from "../src/check";
-import { bills, historyStore, matchesBill } from "../src/history";
-import { createRequest, decodeRequest, newKey } from "../src/pay";
+import { bills, historyStore } from "../src/history";
+import { createRequest, decodeRequest, matchesBill, newKey } from "../src/pay";
 
 const addr = (n: number, length = 32) => bs58.encode(new Uint8Array(length).fill(n));
 const recipient = addr(1),

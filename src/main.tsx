@@ -48,6 +48,8 @@ import {
 import { examples } from "./examples";
 import { fingerprint, historyStore, parseSnapshot, snapshotKey } from "./history";
 import { Invoices } from "./Invoices";
+import { LinkedLedger } from "./LinkedLedger";
+import { AllocationConflict, ledgerClient, ledgerKey, linkedCode } from "./ledger";
 import { sharedInvoice } from "./links";
 import { download, qr } from "./proof";
 import { HistoryTransfer, Share } from "./Sharing";
@@ -109,11 +111,13 @@ function Paper({
   r,
   busy,
   sample,
+  caution,
 }: {
   input: Invoice;
   r?: Receipt;
   busy: boolean;
   sample: boolean;
+  caution?: string;
 }) {
   const [code, setCode] = useState("");
   useEffect(() => {
@@ -130,8 +134,8 @@ function Paper({
     };
   }, [r]);
   const test = input.network === "devnet";
-  const status = busy ? "Checking transfer…" : !r ? "Awaiting check" : verdict(r);
-  const StatusIcon = busy ? LoaderCircle : !r ? Clock3 : r.matched ? Check : TriangleAlert;
+  const status = busy ? "Checking transfer…" : !r ? "Awaiting check" : caution || verdict(r);
+  const StatusIcon = busy ? LoaderCircle : !r ? Clock3 : r.matched && !caution ? Check : TriangleAlert;
   const value = r?.received || input.amount || "0.00";
   return (
     <article className={`paper ${test ? "testPaper" : ""}`}>
@@ -152,7 +156,7 @@ function Paper({
         >
           {value} <b>{input.token}</b>
         </div>
-        <span className={`inline badge ${r ? (r.matched ? "good" : "bad") : ""}`}>
+        <span className={`inline badge ${r ? (r.matched && !caution ? "good" : "bad") : ""}`}>
           <StatusIcon className={busy ? "spin" : ""} size={14} />
           {status}
         </span>
@@ -255,8 +259,52 @@ function App() {
   }, [test, signature, hashes]);
   const imported = !test && digest?.signature === signature && hashes.includes(digest.hash);
   const pending = hashes.length > 0 && digest?.signature !== signature;
+  const [linked, link] = useState<string | null>(null);
+  const [checked, setChecked] = useState<{
+    signature: string;
+    code: string;
+    state: "seen" | "unseen" | "offline";
+  }>();
+  const remote =
+    linked !== null && !test && result?.matched && !prior && !imported
+      ? checked?.code === linked && checked?.signature === signature
+        ? checked.state
+        : "pending"
+      : undefined;
+  useEffect(() => {
+    if (linked === null || test || !result?.matched || prior || imported) return;
+    let active = true;
+    const check = async () => {
+      try {
+        const seen = await ledgerClient(linked).seen({ network: "mainnet", signature });
+        if (active) setChecked({ signature, code: linked, state: seen ? "seen" : "unseen" });
+      } catch {
+        if (active) setChecked({ signature, code: linked, state: "offline" });
+      }
+    };
+    void check();
+    window.addEventListener("focus", check);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", check);
+    };
+  }, [linked, test, result, prior, imported, signature]);
+  const caution =
+    result?.matched && !test
+      ? remote === "seen" || (prior && !savedNow)
+        ? "Already recorded"
+        : imported
+          ? "Possible duplicate"
+          : remote === "pending"
+            ? "Checking duplicates…"
+            : remote === "offline" || offline
+              ? "Duplicate check unavailable"
+              : undefined
+      : undefined;
+  const blocked = !!remote && remote !== "unseen";
   const reused =
     imported ||
+    blocked ||
     (prior &&
       (prior.invoice !== input.invoice.trim() ||
         prior.recipient !== input.recipient.trim() ||
@@ -265,6 +313,7 @@ function App() {
         (prior.since !== input.since && !!(prior.since || input.since))));
   const refresh = useCallback(async () => {
     try {
+      link(linkedCode());
       list(await historyStore());
       const stored = localStorage.getItem(snapshotKey);
       setHashes(stored ? parseSnapshot(stored) : []);
@@ -276,7 +325,14 @@ function App() {
   useEffect(() => {
     refresh();
     window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+    const sync = (e: StorageEvent) => {
+      if (!e.key || e.key === ledgerKey || e.key === snapshotKey) void refresh();
+    };
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("storage", sync);
+    };
   }, [refresh]);
   useEffect(() => {
     if (modal) dialog.current?.showModal();
@@ -316,6 +372,7 @@ function App() {
       invoice: draft.invoice.trim(),
       since: draft.since || "",
     };
+    setChecked(undefined);
     set(value);
     toggleSender(!!value.sender);
     const issue = validate(value);
@@ -344,16 +401,23 @@ function App() {
     }
   }
   async function save() {
-    if (!result?.matched || prior || imported || pending || sample || test) return;
+    if (!result?.matched || prior || imported || pending || sample || test || offline || blocked) return;
     wait("save");
     try {
       const stored = localStorage.getItem(snapshotKey);
       if (stored && parseSnapshot(stored).includes(await fingerprint(result.signature)))
         throw Error("Signature found in imported history.");
+      if (linked !== linkedCode()) throw Error("Ledger changed. Check the payment again.");
       list(await historyStore(result));
       setSaved(true);
       warn("");
     } catch (e) {
+      if (linked)
+        setChecked({
+          signature,
+          code: linked,
+          state: e instanceof AllocationConflict ? "seen" : "offline",
+        });
       warn(e instanceof Error ? e.message : "Could not save.");
       await refresh();
     } finally {
@@ -642,7 +706,9 @@ function App() {
             )}
             <p className="privacy inline">
               <LockKeyhole />
-              Only the signature is sent for verification.
+              {linked && !test
+                ? "Shared duplicate checks enabled"
+                : "Only the signature is sent for verification."}
             </p>
           </form>
           <div className="preview" ref={output} aria-live="polite">
@@ -652,7 +718,7 @@ function App() {
                 <Radio /> {test ? "Devnet" : "Mainnet"}
               </span>
             </div>
-            <Paper input={input} r={result} busy={busy === "check"} sample={sample} />
+            <Paper caution={caution} input={input} r={result} busy={busy === "check"} sample={sample} />
             {prior &&
               (savedNow ? (
                 <p className="message">Saved in this browser. You can reopen it under Saved.</p>
@@ -665,6 +731,17 @@ function App() {
             {imported && (
               <p className="message warning">
                 Found in imported history. Verify your records before counting this payment again.
+              </p>
+            )}
+            {remote && (
+              <p role="status" className={blocked ? "message warning" : "message"}>
+                {remote === "seen"
+                  ? "Already recorded in the shared ledger. Do not count this payment twice."
+                  : remote === "offline"
+                    ? "Shared duplicate check unavailable. Recheck before saving."
+                    : remote === "pending"
+                      ? "Checking the shared ledger…"
+                      : "No matching payment in the shared ledger."}
               </p>
             )}
             {offline && (
@@ -686,12 +763,19 @@ function App() {
                       </button>
                     </>
                   )}
-                  {result.matched && !test && !sample && !prior && !imported && !pending && !offline && (
-                    <button className="outline" type="button" disabled={!!busy} onClick={save}>
-                      <Bookmark />
-                      Save
-                    </button>
-                  )}
+                  {result.matched &&
+                    !test &&
+                    !sample &&
+                    !prior &&
+                    !imported &&
+                    !pending &&
+                    !offline &&
+                    !blocked && (
+                      <button className="outline" type="button" disabled={!!busy} onClick={save}>
+                        <Bookmark />
+                        Save
+                      </button>
+                    )}
                 </div>
                 <button
                   type="button"
@@ -807,8 +891,8 @@ function App() {
               Solana receives the public signature. Mainnet also checks PublicNode by default. Devnet
               uses tokens with no monetary value. Only personal mainnet matches can be saved. An optional
               invoice date sets the earliest acceptable block time to midnight UTC. Saving stores the
-              receipt in this browser. Duplicate warnings cover local saves and imported signature
-              hashes. Download your records before clearing browser data.
+              receipt in this browser. Duplicate warnings cover local saves, imported signature hashes
+              and any linked ledger. Download your records before clearing browser data.
             </p>
           </>
         ) : (
@@ -820,6 +904,7 @@ function App() {
                   ? "Mainnet payments stored in this browser only. Select a receipt to recheck it live."
                   : "No saved receipts yet. Check a payment and save a matching receipt here."}
             </p>
+            {!offline && modal === "Saved receipts" && <LinkedLedger onChange={refresh} />}
             {!offline && <HistoryTransfer receipts={receipts} imported={hashes} update={setHashes} />}
             {receipts.map((r) => (
               <button

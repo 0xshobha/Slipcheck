@@ -15,8 +15,15 @@ import {
 } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { explorer, type Network, type Token, validate } from "./check";
-import { type Bill, bills, invoiceCsv, matchesBill } from "./history";
-import { createRequest, decodeRequest, newKey, type PayStatus, type RequestInfo } from "./pay";
+import { type Bill, bills, invoiceCsv } from "./history";
+import {
+  createRequest,
+  decodeRequest,
+  newKey,
+  type PayStatus,
+  type RequestInfo,
+  verifiedPayment,
+} from "./pay";
 import { download } from "./proof";
 
 function CopyButton({ text, title }: { text: string; title: string }) {
@@ -151,15 +158,9 @@ function Payment({
           return;
         }
         if (result.state === "paid") {
-          const receipt = result.receipt;
-          if (
-            !receipt ||
-            !matchesBill(request, receipt) ||
-            result.settlementId !== `${request.network}:${receipt.signature}`
-          )
-            throw Error("Inconsistent receipt. Check the transfer manually.");
+          const receipt = verifiedPayment(request, result);
           if (ref && created) {
-            const list = await bills({ ...request, invoice: name || "", created }, receipt);
+            const list = await bills({ ...request, invoice: name || "", created, claim }, receipt);
             if (!stopped) onList(list);
           }
         }

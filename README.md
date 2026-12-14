@@ -46,7 +46,7 @@ curl -fsS "$base/api/invoices?id=$id"
 
 Use one random key per order. Only identical normalized terms and key produce the same ID on retry. For `pending`, wait at least `retryAfterSeconds`. For `review`, stop and inspect. Back off on 5xx and wait a minute on 429. Never fulfill on errors or a standalone `verify_payment` match.
 
-For `paid`, compare the ID, terms and reference to your saved order. Only Mainnet payments have monetary value. Use unique constraints on both invoice ID and `settlementId` in your own durable database. Record the payment and queue fulfillment atomically. A retry must leave an existing allocation unchanged. The API is stateless. The browser uses IndexedDB to prevent double allocation across tabs and reloads on one origin. Clearing site data removes those records. There is no shared merchant database.
+For `paid`, compare the ID, terms and reference to your saved order. Only Mainnet payments have monetary value. Use unique constraints on both invoice ID and `settlementId` in your own durable database. Record the payment and queue fulfillment atomically. A retry must leave an existing allocation unchanged. The public invoice API is stateless. The browser uses IndexedDB to prevent double allocation across tabs and reloads on one origin. Clearing site data removes those local records. Trusted local clients can also pair with the optional ledger below.
 
 ## One-minute receipt walkthrough
 
@@ -70,7 +70,35 @@ The examples contain public transaction identifiers and expected inputs in src/e
 ## Sharing and duplicate checks
 
 - Fill in the receiving wallet and amount with the signature blank to copy a request. After checking a transfer, copy a check link. Both links carry editable details in the URL fragment, including optional sender and date. Anyone with the link can read them. Neither includes your invoice reference, a verdict or proof of identity. Verify details independently and run the check again.
-- Under **Saved**, export hashes to your other device, then import them there. Imported SHA-256 fingerprints warn about possible duplicate signatures without creating receipts. Import only your own files. A person who knows a signature can check for its presence. Re-export after new payments. The file supports 10,000 unique signatures. There is no automatic sync or global duplicate protection.
+- Under **Saved**, export hashes to your other device, then import them there. Imported SHA-256 fingerprints warn about possible duplicate signatures without creating receipts. Import only your own files. A person who knows a signature can check for its presence. Re-export after new payments. The file supports 10,000 unique signatures. These imported hashes are local hints. They do not sync automatically.
+
+### Pair browsers and agents on one local server
+
+1. Run `pnpm start` and open [the checker](http://127.0.0.1:4173/), then select **Saved**. Choose **Create ledger** and **Copy pairing code**.
+2. Open the same server in a second trusted browser profile. Choose **Saved**, paste the pairing code and press **Join**. The browser remembers the code. Keep it private. Anyone with the code or access to the paired profile can check and record fingerprints.
+3. A linked browser checks the shared ledger for a matching Mainnet signature. Saving a receipt or recording a paid merchant invoice reserves a payment fingerprint and an invoice fingerprint in one SQLite transaction. A second client cannot record the same payment or invoice as new. A public checkout link never writes to the merchant ledger.
+4. **Disconnect** stops checks on this browser. Other clients keep their access. If the server is down, linked saves stop. Reconnect and verify the result before trying again. If the shared write succeeds and local saving fails, the reservation remains. Investigate before crediting the order.
+
+Connecting imports up to 1,000 previously recorded payments in one transaction. A conflicting allocation cancels the import. Manually imported hash files stay local. Clients use HMAC-SHA-256 to generate network-specific fingerprints. Invoice names, balances, receipt contents and the pairing code stay out of the ledger database. Ledger entries are duplicate hints supplied by trusted clients. A record alone cannot prove a payment.
+
+The local server uses Node’s built-in SQLite module, which may emit an experimental warning. Its default file is `~/.local/share/slipcheck/payments.sqlite`. Set `SLIPCHECK_LEDGER_DIR` to a private, persistent directory outside the repository to override it. Back up both the database and your pairing code separately. This route is local to the loopback server. Separate servers, unpaired browsers, the public MCP tools and the Vercel deployment have no automatic access.
+
+**Agent example** — In a trusted local TypeScript process, supply the pairing code through a private environment variable and pass the original stored ID. Keep both the code and derived authorization header out of logs, prompts and URLs.
+
+```ts
+import { ledgerClient } from "./src/ledger";
+
+async function reconcileOrder(savedId: string) {
+  const code = process.env.SLIPCHECK_PAIRING_CODE;
+  if (!code) throw Error("Missing pairing code");
+  const client = ledgerClient(code, (path, options) =>
+    fetch(new URL(String(path), "http://127.0.0.1:4173"), options)
+  );
+  return client.recordInvoice(savedId);
+}
+```
+
+`recordInvoice` checks the live status against the saved request before reserving anything. It returns `pending` or `review` without writing, `recorded` for the first reservation and `already_recorded` on replay. Stop on conflicts or errors. The client does not sign, transfer funds or fulfill orders. Keep your own durable fulfillment queue and never fulfill a real order from Devnet.
 
 ## Deployment and optional Solscan check
 
@@ -89,4 +117,4 @@ SLIPCHECK_URL=http://127.0.0.1:4173 pnpm test:live
 pnpm test:agents
 ```
 
-Unit tests use isolated fixtures and fake IndexedDB. The separate live test reads public records on both networks and checks an exact match and a one-unit shortfall for each. It also tests the actual source and a different fee payer on both USDC examples. The agent smoke test checks REST and MCP agreement, a pending Devnet request, QR delivery and the three public comparisons. It defaults to the local server and accepts SLIPCHECK_URL. No transaction is broadcast. A fresh payment and a second payment on the same reference need a separate wallet-driven test.
+Unit tests use isolated fixtures, fake IndexedDB and temporary SQLite databases. Ledger coverage includes simultaneous claims, restarts, conflict rollback, profile isolation and unavailable readers. The separate live test reads public records on both networks and checks an exact match and a one-unit shortfall for each. It also tests the actual source and a different fee payer on both USDC examples. The agent smoke test checks REST and MCP agreement, a pending Devnet request, QR delivery and the three public comparisons. It defaults to the local server and accepts SLIPCHECK_URL. No transaction is broadcast. A fresh payment and a second payment on the same reference need a separate wallet-driven test.

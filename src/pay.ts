@@ -1,6 +1,6 @@
 import bs58 from "bs58";
 import { z } from "zod";
-import { display, mintFor, type Receipt, units, validate } from "./check.js";
+import { display, mintFor, type Receipt, units, validate, validKey } from "./check.js";
 
 export const termsSchema = z.strictObject({
   network: z.enum(["mainnet", "devnet"]),
@@ -68,4 +68,36 @@ export async function decodeRequest(id: string) {
   const request = await createRequest({ network, token, amount, recipient, sender }, nonce);
   if (request.id !== id) throw Error("Invalid invoice ID.");
   return request;
+}
+
+export function matchesBill(request: RequestInfo, receipt: Receipt) {
+  return Boolean(
+    receipt.matched &&
+      receipt.signature &&
+      receipt.reference === request.reference &&
+      receipt.recipient === request.recipient &&
+      receipt.amount === request.amount &&
+      receipt.received === request.amount &&
+      receipt.network === request.network &&
+      receipt.token === request.token &&
+      (receipt.sender || "") === (request.sender || "") &&
+      (!request.sender || (receipt.senders?.length === 1 && receipt.senders[0] === request.sender)),
+  );
+}
+
+export function verifiedPayment(request: RequestInfo, result: PayStatus) {
+  const receipt = result.receipt;
+  if (
+    result.state !== "paid" ||
+    result.request?.id !== request.id ||
+    result.request.reference !== request.reference ||
+    !receipt ||
+    !matchesBill(request, receipt) ||
+    !validKey(receipt.signature, 64) ||
+    result.signatures?.length !== 1 ||
+    result.signatures[0] !== receipt.signature ||
+    result.settlementId !== `${request.network}:${receipt.signature}`
+  )
+    throw Error("Inconsistent receipt. Check the transfer manually.");
+  return receipt;
 }

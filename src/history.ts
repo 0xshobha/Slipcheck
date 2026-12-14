@@ -1,5 +1,6 @@
 import type { Receipt } from "./check";
-import type { RequestInfo } from "./pay";
+import { recordLinked } from "./ledger";
+import { matchesBill, type RequestInfo } from "./pay";
 
 function openDb() {
   const db = indexedDB.open("slipcheck", 2);
@@ -14,10 +15,16 @@ function openDb() {
   return db;
 }
 
-export function historyStore(receipt?: Receipt) {
+export async function historyStore(receipt?: Receipt) {
   if (receipt?.network === "devnet")
     return Promise.reject(Error("Test receipts cannot be saved as payments."));
   if (receipt && !receipt.matched) return Promise.reject(Error("Only matching receipts can be saved."));
+  if (receipt)
+    await recordLinked({
+      network: "mainnet",
+      signature: receipt.signature,
+      invoiceId: receipt.invoiceId,
+    });
   return new Promise<Receipt[]>((resolve, reject) => {
     const db = openDb();
     db.onerror = () => reject(Error("Local storage unavailable."));
@@ -71,20 +78,6 @@ export async function snapshot(receipts: Pick<Receipt, "signature" | "network">[
 }
 
 export type Bill = RequestInfo & { invoice: string; created: number; claim?: string };
-export function matchesBill(request: RequestInfo, receipt: Receipt) {
-  return Boolean(
-    receipt.matched &&
-      receipt.signature &&
-      receipt.reference === request.reference &&
-      receipt.recipient === request.recipient &&
-      receipt.amount === request.amount &&
-      receipt.received === request.amount &&
-      receipt.network === request.network &&
-      receipt.token === request.token &&
-      (receipt.sender || "") === (request.sender || "") &&
-      (!request.sender || (receipt.senders?.length === 1 && receipt.senders[0] === request.sender)),
-  );
-}
 export async function bills(add?: Bill, receipt?: Receipt) {
   if (receipt) {
     if (!add || !matchesBill(add, receipt)) throw Error("Receipt does not match the invoice.");
@@ -93,6 +86,12 @@ export async function bills(add?: Bill, receipt?: Receipt) {
       if (stored && parseSnapshot(stored).includes(await fingerprint(receipt.signature)))
         throw Error("This signature appears in imported history. Check for a duplicate.");
     }
+    if (add.claim && add.claim !== `${add.network}:${receipt.signature}`)
+      throw Error("A different payment is already recorded.");
+    await recordLinked(
+      { network: add.network, signature: receipt.signature, invoiceId: add.id },
+      !!add.claim,
+    );
   }
   return new Promise<Bill[]>((resolve, reject) => {
     const db = openDb();
