@@ -29,12 +29,12 @@ Anyone with the ID can read the amount, wallet addresses and network. Status and
 
 ## Agent quick start
 
-[Open the agent guide](http://127.0.0.1:4173/#agents) or connect an MCP Streamable HTTP client to `http://127.0.0.1:4173/api/mcp`. The tools are `create_invoice`, `invoice_status` and `verify_payment`. No signing keys or account required. See [the tool contract](public/llms.txt) and [client example](tests/agents-live.ts).
+[Open the public agent guide](https://slipcheck-five.vercel.app/#agents) or connect an MCP Streamable HTTP client to `https://slipcheck-five.vercel.app/api/mcp`. For local development use `http://127.0.0.1:4173` as the origin. The tools are `create_invoice`, `invoice_status` and `verify_payment`. No signing keys or account required. See [the tool contract](public/llms.txt) and [client example](tests/agents-live.ts).
 
 This read-only Devnet example uses curl and Node. Use your own recipient before sharing any QR.
 
 ```sh
-base=http://127.0.0.1:4173
+base=https://slipcheck-five.vercel.app
 key=$(node -p 'crypto.randomUUID()')
 invoice=$(curl -fsS "$base/api/invoices" -H "Idempotency-Key: $key" \
   -H 'Content-Type: application/json' \
@@ -102,7 +102,12 @@ async function reconcileOrder(savedId: string) {
 
 ## Deployment and optional Solscan check
 
-Import this repository as a Vite project on Vercel. The configured build produces the frontend and the Node functions under `api/` serve the two network readers, invoice endpoints and MCP. For another production domain, update the allowed public origin in `server/mcp.ts` before release. Run `SLIPCHECK_URL=https://slipcheck-five.vercel.app pnpm test:live` against production.
+Import this repository as a Vite project on Vercel. The configured build produces the frontend and the Node functions under `api/` serve the two network readers, invoice endpoints and MCP. For another production domain, update the allowed public origin in `server/mcp.ts` before release. After deployment check the production domain with both commands. The second checks [llms.txt](https://slipcheck-five.vercel.app/llms.txt), initializes MCP, creates a Devnet invoice over both protocols, downloads its QR and compares both status responses. It sends no funds.
+
+```sh
+SLIPCHECK_URL=https://slipcheck-five.vercel.app pnpm test:live
+SLIPCHECK_URL=https://slipcheck-five.vercel.app pnpm test:agents
+```
 
 By default only RPC readers supply transaction data. To add a Mainnet cross-check, set `SOLSCAN_API_KEY` privately on the server and redeploy. Use a key with access to [Solscan transaction detail](https://pro-api.solscan.io/pro-api-docs/v2.0/reference/v2-transaction-detail) and monitor your quota. One successful Mainnet lookup can trigger one Solscan request containing the signature. A conflicting signature, slot, block time, execution status, fee or fee payer signer check stops the receipt. Timeouts, authentication failures or unusable responses leave RPC checks active with a notice in **Verification details**. Verify both Mainnet examples display Solscan confirmation after enabling it. The RPC readers remain responsible for finality, token ownership and balances.
 

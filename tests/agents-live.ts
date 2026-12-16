@@ -15,11 +15,16 @@ async function call(name: string, args: Record<string, unknown>) {
   return r.structuredContent as Record<string, unknown>;
 }
 try {
+  const docs = await fetch(new URL("/llms.txt", base));
+  assert.equal(docs.status, 200, "Missing public agent instructions");
+  assert.match(docs.headers.get("content-type") ?? "", /^text\/plain/i);
+  const instructions = await docs.text();
+  for (const path of ["/api/invoices", "/api/mcp"]) assert.ok(instructions.includes(path));
   await client.connect(new StreamableHTTPClientTransport(new URL("/api/mcp", base)));
-  assert.deepEqual(
-    (await client.listTools()).tools.map((t) => t.name),
-    ["create_invoice", "invoice_status", "verify_payment"],
-  );
+  const names = (await client.listTools()).tools.map((t) => t.name);
+  assert.deepEqual(names, ["create_invoice", "invoice_status", "verify_payment"]);
+  for (const name of names) assert.ok(instructions.includes(name));
+  console.log("Agent instructions match both public endpoints and all three MCP tools.");
   const fields = {
     amount: dev.amount,
     token: dev.token,
@@ -39,7 +44,10 @@ try {
   const qr = await fetch(new URL(invoice.request.qrPath, base));
   assert.equal(qr.headers.get("content-type"), "image/png");
   assert.ok((await qr.arrayBuffer()).byteLength > 500);
+  const lookup = await fetch(new URL(invoice.statusPath, base));
+  assert.equal(lookup.status, 200);
   const status = await call("invoice_status", { id: invoice.request.id });
+  assert.deepEqual(await lookup.json(), status);
   assert.equal(status.state, "pending");
   assert.equal(status.retryAfterSeconds, 10);
   console.log("Devnet invoice created, REST and MCP agree, PNG returned, fresh reference pending.");
